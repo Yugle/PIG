@@ -149,7 +149,8 @@ class PhysicalRobotHAL(BaseRobotHAL):
 
         if spi is not None and st7789 is not None:
             try:
-                serial_spi = spi(port=spi_port, device=spi_device, gpio_DC=dc_pin, gpio_RST=rst_pin, bus_speed_hz=48000000)
+                # 采用稳健抗干扰的 24MHz SPI 总线时钟，彻底消除普通杜邦线在舵机/外设并发下的高频漏步导致的画面水平撕裂滚动
+                serial_spi = spi(port=spi_port, device=spi_device, gpio_DC=dc_pin, gpio_RST=rst_pin, bus_speed_hz=24000000)
                 self.screen = st7789(serial_spi, width=240, height=320, rotate=0)
                 self._spi_serial = serial_spi
                 self._apply_st7789_panel_cfg()
