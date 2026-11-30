@@ -634,11 +634,14 @@ def prewarm_cloud_and_tts(cfg: Optional[Dict[str, Any]] = None):
 
 
 def get_tts_streamer(cfg: Optional[Dict[str, Any]] = None):
-    """根据系统配置工厂式分发流式 TTS 引擎 (支持 小米 MiMo-TTS 预置/声线定制 与 Edge-TTS)"""
+    """根据系统配置工厂式分发流式 TTS 引擎 (优先 小米 MiMo-TTS 原生极速低延迟流式 PCM)"""
     from drivers.tts_engine import is_edge_voice
     cfg = cfg or {}
-    mode = cfg.get("tts_mode", "edge")
-    mimo_key = cfg.get("mimo_api_key", "")
+    mimo_key = cfg.get("mimo_api_key") or cfg.get("api_key") or ""
+    mode = cfg.get("tts_mode")
+    if mode is None:
+        mode = "mimo" if mimo_key else "edge"
+
     selected_voice = cfg.get("mimo_voice") or cfg.get("tts_voice") or cfg.get("edge_voice") or "冰糖"
     if is_edge_voice(selected_voice):
         return AsyncEdgeTTSStreamer(voice=selected_voice)
