@@ -7,7 +7,6 @@ import threading
 import queue
 import asyncio
 import base64
-from datetime import datetime
 from drivers.asr_engine import BaiduASR
 from core.memory_manager import MemoryManager
 import core.sound_effects as sound_effects
@@ -349,14 +348,10 @@ if hardware_agent and hardware_agent.hal:
         hardware_agent.hal.add_touch_listener(menu_fsm.handle_touch)
 
     # 📡 联动 HLK-LD2402 毫米波人体雷达：人来极速唤醒、人走自动休眠
+    # 注：radar_presence SSE 已由 hardware_agent._on_radar_event 统一广播，此处仅转发给上层状态机
     def _on_radar_event_link(detected: bool):
         idle_fsm.notify_radar(detected)
         menu_fsm.handle_radar(detected)
-        on_agent_event_broadcast({
-            "type": "radar_presence",
-            "detected": detected,
-            "message": "📡 毫米波雷达：检测到人体在场" if detected else "📡 毫米波雷达：检测到人已离席"
-        })
 
     hardware_agent.add_radar_listener(_on_radar_event_link)
 
@@ -1245,8 +1240,9 @@ class CustomHandler(http.server.SimpleHTTPRequestHandler):
                 hardware_agent.hal.trigger_radar(detected)
             elif hardware_agent:
                 hardware_agent._on_radar_event(detected)
-            idle_fsm.notify_radar(detected)
-            menu_fsm.handle_radar(detected)
+            else:
+                idle_fsm.notify_radar(detected)
+                menu_fsm.handle_radar(detected)
 
 
             self.send_response(200)

@@ -13,11 +13,8 @@ PIG 实体与数字孪生硬件智能体中枢 (hardware_agent.py)
 import os
 import sys
 import time
-import json
 import wave
-import math
 import queue
-import asyncio
 import base64
 import logging
 import threading
@@ -152,9 +149,14 @@ class HardwareAgent:
                 hal = PhysicalRobotHAL(
                     pan_pin=self.cfg.get("pan_pin", 18),
                     tilt_pin=self.cfg.get("tilt_pin", 13),
+                    touch_pin=self.cfg.get("touch_pin", 17),
+                    radar_pin=self.cfg.get("radar_pin", 26),
                     bl_pin=self.cfg.get("bl_pin", 16),
                     screen_brightness=self.cfg.get("screen_brightness", 100),
+                    servo_speed=self.cfg.get("servo_speed", 15),
+                    servo_auto_detach_delay=self.cfg.get("servo_auto_detach_delay", 0.8),
                 )
+                hal.update_servo_config(self.cfg)
                 logger.info("🚀 [HAL] 已加载树莓派物理真机驱动 (Physical HAL)")
                 return hal
             except Exception as e:
@@ -163,6 +165,8 @@ class HardwareAgent:
         from drivers.hal_simulation import SimulationRobotHAL
         scene_file = os.path.join(os.path.dirname(os.path.dirname(__file__)), "simulator", "scene.xml")
         hal = SimulationRobotHAL(model_path=scene_file)
+        if hasattr(hal, "update_servo_config"):
+            hal.update_servo_config(self.cfg)
         logger.info("💻 [HAL] 已加载轻量级仿真驱动 (Simulation HAL)")
         return hal
 
@@ -645,6 +649,25 @@ class HardwareAgent:
         if callback not in self.radar_listeners:
             self.radar_listeners.append(callback)
 
+    def _play_radar_welcome(self, my_seq: int):
+        """后台执行人来欢迎微抬头动作并自动回正，避免阻塞 GPIO 中断线程或姿态卡死"""
+        try:
+            t0 = time.monotonic()
+            self.emit_event("pose_sync", {"pan": 90, "tilt": 85, "emotion": "HAPPY"})
+            if self.hal:
+                self.hal.set_angles(90, 85, smooth=True)
+            remain = 1.2 - (time.monotonic() - t0)
+            if remain > 0:
+                time.sleep(remain)
+            if getattr(self, "_radar_wake_seq", 0) != my_seq:
+                return
+            if self.state in (self.STATE_IDLE, self.STATE_AFTERGLOW) and self.radar_detected:
+                self.emit_event("pose_sync", {"pan": 90, "tilt": 90, "emotion": "NORMAL"})
+                if self.hal:
+                    self.hal.set_angles(90, 90, smooth=True)
+        except Exception as e:
+            logger.warning(f"⚠️ [Radar] 欢迎动作恢复异常: {e}")
+
     def _on_radar_event(self, detected: bool):
         """处理 HLK-LD2402 毫米波人体雷达信号跳变 (True=有人, False=无人)"""
         was_detected = self.radar_detected
@@ -657,16 +680,27 @@ class HardwareAgent:
             "message": "📡 毫米波雷达：检测到人体在场" if detected else "📡 毫米波雷达：检测到人已离席"
         })
 
-        if detected and not was_detected:
-            # 🚀 人来 0.1s 极速硬件中断唤醒：
-            # 若待机中且无独占动作，立即抬头睁眼待命
-            if self.state in (self.STATE_IDLE, self.STATE_AFTERGLOW) and not self.is_action_playing():
-                self.emit_event("pose_sync", {"pan": 90, "tilt": 85, "emotion": "HAPPY"})
-                if self.hal:
-                    self.hal.set_angles(90, 85)
-                # 播放轻微清脆的欢迎音效
+        if detected and not was_detected and self.cfg.get("radar_presence_wake", True):
+            # 🚀 人来 0.1s 极速硬件中断唤醒（带 3.0s 欢迎动作冷却防抖）：
+            # 若待机中且无独占动作，异步抬头睁眼待命并在 1.2s 后平滑回正
+            now = time.time()
+            if (
+                self.state in (self.STATE_IDLE, self.STATE_AFTERGLOW)
+                and not self.is_action_playing()
+                and (now - getattr(self, "_last_radar_wake_ts", 0.0) >= 3.0)
+            ):
+                self._last_radar_wake_ts = now
+                self._radar_wake_seq = getattr(self, "_radar_wake_seq", 0) + 1
+                my_seq = self._radar_wake_seq
+                self.mark_action_playing(1.6)
                 import core.sound_effects as sound_effects
                 sound_effects.play_sound("happy_chirp", async_play=True)
+                threading.Thread(
+                    target=self._play_radar_welcome,
+                    args=(my_seq,),
+                    daemon=True,
+                    name="RadarWelcome"
+                ).start()
 
         # 广播给外层监听器 (例如 idle_fsm / menu_fsm)
         for cb in list(self.radar_listeners):

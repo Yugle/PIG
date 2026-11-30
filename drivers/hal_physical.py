@@ -474,13 +474,23 @@ class PhysicalRobotHAL(BaseRobotHAL):
             return b""
 
     def close(self):
-        # 释放摸头传感器中断
-        if self._touch_cb_handle is not None:
+        # 释放摸头、毫米波雷达与独立按键中断回调
+        for attr in ("_touch_cb_handle", "_radar_cb_handle"):
+            cb = getattr(self, attr, None)
+            if cb is not None:
+                try:
+                    cb.cancel()
+                except Exception:
+                    pass
+                setattr(self, attr, None)
+
+        for cb in list(getattr(self, "_btn_cb_handles", []) or []):
             try:
-                self._touch_cb_handle.cancel()
+                cb.cancel()
             except Exception:
                 pass
-            self._touch_cb_handle = None
+        if hasattr(self, "_btn_cb_handles"):
+            self._btn_cb_handles.clear()
 
         # 取消卸力定时器
         self._cancel_detach()
