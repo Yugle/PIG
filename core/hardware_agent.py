@@ -1205,6 +1205,25 @@ class HardwareAgent:
                     if bh:
                         final_behaviors = bh
                         self.emit_event("behaviors", {"behaviors": bh})
+                        # 核心修复：物理麦克风收到大模型动作序列时，立即异步调度真机舵机与屏幕表情！
+                        def _play_behaviors_choreography(seq):
+                            try:
+                                for step in seq:
+                                    if self._interrupt_requested:
+                                        break
+                                    emo = str(step.get("emotion") or "HAPPY").upper()
+                                    self.current_emotion = emo
+                                    pan = step.get("pan")
+                                    tilt = step.get("tilt")
+                                    self.emit_event("pose_sync", {"pan": pan or 90, "tilt": tilt or 90, "emotion": emo})
+                                    if pan is not None and tilt is not None and self.hal:
+                                        self.hal.set_angles(float(pan), float(tilt), smooth=True)
+                                    dt = max(0.25, min(int(step.get("delay") or 600) / 1000.0, 3.0))
+                                    time.sleep(dt)
+                            except Exception as ex:
+                                logger.warning(f"物理麦克风动作序列调度异常: {ex}")
+
+                        threading.Thread(target=_play_behaviors_choreography, args=(bh,), daemon=True, name="VoiceBehaviorsChoreo").start()
                 elif ev_type == "text_delta":
                     td = ev.get("text", "")
                     if td:
