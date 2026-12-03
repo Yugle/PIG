@@ -222,12 +222,20 @@ class EyeRenderer:
             red_color = (255, 56, 72)
             for cx, is_left in [(lx + quiver, True), (rx + quiver, False)]:
                 draw.rounded_rectangle([cx - 38 * S, cy - 44 * S, cx + 38 * S, cy + 44 * S], radius=18 * S, fill=red_color)
-                cut_pts = [
-                    (cx - 42 * S, cy - 56 * S),
-                    (cx + 42 * S, cy - (26 if is_left else 56) * S),
-                    (cx + 42 * S, cy - 42 * S),
-                    (cx - 42 * S, cy - (42 if is_left else 24) * S),
-                ]
+                if is_left:
+                    cut_pts = [
+                        (cx - 42 * S, cy - 56 * S),
+                        (cx + 42 * S, cy - 56 * S),
+                        (cx + 42 * S, cy - 20 * S),
+                        (cx - 42 * S, cy - 46 * S),
+                    ]
+                else:
+                    cut_pts = [
+                        (cx - 42 * S, cy - 56 * S),
+                        (cx + 42 * S, cy - 56 * S),
+                        (cx + 42 * S, cy - 46 * S),
+                        (cx - 42 * S, cy - 20 * S),
+                    ]
                 draw.polygon(cut_pts, fill=(0, 0, 0))
 
         elif emo == "SURPRISED":
